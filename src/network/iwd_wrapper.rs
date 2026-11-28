@@ -7,7 +7,9 @@ pub struct IwdHandle {
     access_point: Option<iwdrs::access_point::AccessPoint>,
 }
 
-pub async fn get_iwd_connection_by_name(device_name: &str) -> Result<IwdHandle, String> {
+pub async fn get_iwd_connection_by_name(
+    device_name: impl Into<String>,
+) -> Result<IwdHandle, String> {
     let iwd_session = match iwdrs::session::Session::new().await {
         Ok(session) => Ok(session),
         _ => Err("Could not get IWD session".to_string()),
@@ -19,7 +21,7 @@ pub async fn get_iwd_connection_by_name(device_name: &str) -> Result<IwdHandle, 
         iwd_session,
         device,
         adapter,
-        access_point: None
+        access_point: None,
     })
 }
 
@@ -34,17 +36,15 @@ pub async fn print_device_info(handle: &IwdHandle) {
 
 async fn get_device_by_name(
     session: &iwdrs::session::Session,
-    name: &str,
+    name: impl Into<String>,
 ) -> Result<iwdrs::device::Device, String> {
+    let name_string = name.into();
     let devices: Vec<iwdrs::device::Device> = session.devices().await.unwrap();
     let device_option: std::option::Option<&iwdrs::device::Device> =
-        futures::future::join_all(
-            devices
-                .iter()
-                .map(|dev: &iwdrs::device::Device| async move {
-                    (dev, dev.name().await.unwrap().eq(name))
-                }), // .collect(),
-        )
+        futures::future::join_all(devices.iter().map(|dev: &iwdrs::device::Device| {
+            let value = name_string.clone();
+            async move { (dev, dev.name().await.unwrap().eq(&value)) }
+        }))
         .await
         .into_iter()
         .filter_map(|(dev, valid)| if valid { Some(dev) } else { None })
@@ -54,7 +54,7 @@ async fn get_device_by_name(
 
     let device = match device_option {
         Some(device) => device,
-        _ => return Err(format!("Could not find device {}", name)),
+        _ => return Err(format!("Could not find device {}", name_string)),
     };
 
     Ok(device.clone())
