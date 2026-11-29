@@ -6,6 +6,11 @@
 //      development this would be persisted in a writable partition).
 
 #[derive(Debug)]
+pub struct WifiAdapterConfig {
+    pub adapter_name: String,
+}
+
+#[derive(Debug)]
 pub enum ClientIpConfig {
     Dhcp,
     Manual {

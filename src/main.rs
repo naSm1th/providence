@@ -1,36 +1,23 @@
 const WIRELESS_DEVICE_NAME: &str = "wlan0";
 
-async fn shutdown() -> Result<(), String> {
-    // we must tear down the AP when we are done
-    // we must get the AP from the session, which must be retrieved first
-    let session = iwdrs::session::Session::new().await.unwrap();
-    let access_points = session.access_points().await.unwrap();
-    let access_point = match access_points.first() {
-        Some(ap) => ap,
-        _ => return Err("Failed to find AP".to_string()),
-    };
-
-    match access_point.stop().await {
-        Ok(()) => println!("AP stopped."),
-        Err(_) => return Err("Failed to stop AP".to_string()),
-    }
-
-    Ok(())
+async fn shutdown(iwd_handle: &providence::network::iwd_wrapper::IwdHandle) -> Result<(), String> {
+    providence::network::iwd_wrapper::stop_device(iwd_handle).await
 }
 
 #[tokio::main]
 async fn main() -> Result<(), String> {
+    let iwd_handle_for_shutdown =
+        providence::network::iwd_wrapper::get_iwd_connection_by_name(WIRELESS_DEVICE_NAME).await?;
+
     ctrlc::set_handler(move || {
-        let new_rt = tokio::runtime::Runtime::new()
-            .expect("Failed to create tokio runtime for Ctrl-C handler");
-        let res: Result<(), String> = new_rt.block_on(shutdown());
+        let res: Result<(), String> =
+            tokio::runtime::Handle::current().block_on(shutdown(&iwd_handle_for_shutdown));
         std::process::exit(if res.is_ok() { 0 } else { 1 });
     })
     .expect("Error setting Ctrl-C handler");
 
     let iwd_handle =
         providence::network::iwd_wrapper::get_iwd_connection_by_name(WIRELESS_DEVICE_NAME).await?;
-    providence::network::iwd_wrapper::print_device_info(&iwd_handle).await;
 
     // first, ensure the device is in AP mode
     match providence::network::iwd_wrapper::get_device_mode(&iwd_handle).await {
@@ -63,19 +50,9 @@ async fn main() -> Result<(), String> {
         _ => return Err("Failed to retrieve device power state.".to_string()),
     }
 
-    let iwd_handle =
-        providence::network::iwd_wrapper::get_iwd_connection_by_name(WIRELESS_DEVICE_NAME).await?;
-
     // now that the device is in AP mode, get the AP handle
-    // do this in a loop because this seems to take a while
-    let access_point = loop {
-        let access_points = providence::network::iwd_wrapper::get_access_points(&iwd_handle).await?;
-        match access_points.first() {
-            Some(ap) => break ap.clone(),
-            _ => println!("."),
-        }
-        tokio::time::sleep(tokio::time::Duration::from_millis(2000)).await;
-    };
+    let access_point =
+        providence::network::iwd_wrapper::get_first_access_point(&iwd_handle).await?;
 
     match access_point.start("bananya", "nyanyanya").await {
         Ok(()) => println!("AP started."),
@@ -83,22 +60,15 @@ async fn main() -> Result<(), String> {
     }
 
     // TODO: spawn a task to repeatedly scan and collect network list
-    match access_point.scan().await {
-        Ok(()) => println!("Scan started"),
-        Err(_) => {
-            shutdown().await.unwrap();
-            return Err("Failed to start scan".to_string());
+    match providence::network::iwd_wrapper::access_point_scan_for_networks(&access_point).await {
+        Ok(networks) => {
+            for network in networks {
+                println!("{:?}", network);
+            }
         }
-    }
-
-    while access_point.is_scanning().await.unwrap_or(true) {
-        println!(".");
-        tokio::time::sleep(tokio::time::Duration::from_millis(2000)).await;
-    }
-
-    if let Ok(networks) = access_point.networks().await {
-        for network in networks {
-            println!("{:?}", network);
+        Err(error) => {
+            shutdown(&iwd_handle).await?;
+            return Err(error);
         }
     }
 
@@ -109,5 +79,5 @@ async fn main() -> Result<(), String> {
         .read_line(&mut buffer)
         .expect("Failed to read line");
 
-    return shutdown().await;
+    return shutdown(&iwd_handle).await;
 }

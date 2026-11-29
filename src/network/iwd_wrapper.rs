@@ -1,10 +1,10 @@
 // This file containers helper functions that wrap iwd_rs for convenience.
 
+#[derive(Debug)]
 pub struct IwdHandle {
     iwd_session: iwdrs::session::Session,
     device: iwdrs::device::Device,
     adapter: iwdrs::adapter::Adapter,
-    access_point: Option<iwdrs::access_point::AccessPoint>,
 }
 
 pub async fn get_iwd_connection_by_name(
@@ -21,7 +21,6 @@ pub async fn get_iwd_connection_by_name(
         iwd_session,
         device,
         adapter,
-        access_point: None,
     })
 }
 
@@ -84,6 +83,38 @@ pub async fn set_device_mode(handle: &IwdHandle, mode: iwdrs::modes::Mode) -> Re
         .map_err(|_| "Could not switch to AP mode.".to_string())
 }
 
+pub async fn stop_device(handle: &IwdHandle) -> Result<(), String> {
+    match get_device_mode(handle).await? {
+        iwdrs::modes::Mode::Ap => {
+            let access_points = handle
+                .iwd_session
+                .access_points()
+                .await
+                .map_err(|_| "Could not get list of APs")?;
+
+            for ap in access_points {
+                ap.stop().await.map_err(|_| "Failed to stop AP")?;
+            }
+            Ok(())
+        }
+        iwdrs::modes::Mode::Station => {
+            let stations = handle
+                .iwd_session
+                .stations()
+                .await
+                .map_err(|_| "Could not get list of stations")?;
+
+            for station in stations {
+                station
+                    .disconnect()
+                    .await
+                    .map_err(|_| "Failed to stop station")?;
+            }
+            Ok(())
+        }
+    }
+}
+
 pub async fn get_device_powered(handle: &IwdHandle) -> Result<bool, String> {
     handle
         .device
@@ -108,4 +139,59 @@ pub async fn get_access_points(
         .access_points()
         .await
         .map_err(|_| "Could not get list of access points".to_string())
+}
+
+pub async fn get_first_access_point(
+    handle: &IwdHandle,
+) -> Result<iwdrs::access_point::AccessPoint, String> {
+    // do this in a loop because this seems to take a while
+    loop {
+        let access_points = get_access_points(&handle).await?;
+        if let Some(ap) = access_points.first() {
+            break Ok(ap.clone());
+        }
+        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+    }
+}
+
+pub async fn access_point_scan_for_networks(
+    access_point: &iwdrs::access_point::AccessPoint,
+) -> Result<Vec<String>, String> {
+    access_point
+        .scan()
+        .await
+        .map_err(|_| "Failed to start scan".to_string())?;
+
+    while access_point.is_scanning().await.unwrap_or(true) {
+        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+    }
+
+    match access_point.networks().await {
+        Ok(value) => Ok(value
+            .iter()
+            .map(|network| format!("{:?}", network))
+            .collect()),
+        Err(_) => Err("Failed to get list of networks".to_string()),
+    }
+}
+
+pub async fn client_scan_for_networks(
+    client: &iwdrs::station::Station,
+) -> Result<Vec<String>, String> {
+    client
+        .scan()
+        .await
+        .map_err(|_| "Failed to start scan".to_string())?;
+
+    while client.is_scanning().await.unwrap_or(true) {
+        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+    }
+
+    match client.discovered_networks().await {
+        Ok(value) => Ok(value
+            .iter()
+            .map(|network| format!("{:?}: {}", network.0, network.1))
+            .collect()),
+        Err(_) => Err("Failed to get list of networks".to_string()),
+    }
 }

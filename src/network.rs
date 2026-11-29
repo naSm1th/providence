@@ -10,6 +10,7 @@ use crate::configuration;
 enum Error {
     InvalidConfiguration,
     HardwareFailure,
+    OperationFailure(String),
 }
 
 enum Mode {
@@ -18,10 +19,38 @@ enum Mode {
     Client,
 }
 
+enum ClientState {
+    Connected,
+    Disconnected,
+}
+
+enum State {
+    Idle,
+    AccessPoint,
+    Client(ClientState),
+}
+
 struct NetworkResult {
     network_name: String,
     network_security: configuration::NetworkSecurityConfig,
     signal_strength: u32,
+}
+
+pub struct NetworkState {
+    iwd_handle: crate::network::iwd_wrapper::IwdHandle,
+    mode: Mode,
+}
+
+impl NetworkState {
+    pub async fn new(config: configuration::WifiAdapterConfig) -> Result<Self, Error> {
+        match crate::network::iwd_wrapper::get_iwd_connection_by_name(config.adapter_name).await {
+            Ok(value) => Ok(Self {
+                iwd_handle: value,
+                mode: Mode::Idle,
+            }),
+            Err(_) => Err(Error::InvalidConfiguration),
+        }
+    }
 }
 
 // attempt to start in client mode
@@ -29,12 +58,11 @@ struct NetworkResult {
 // - success - connected
 // - success - not yet connected
 // - error - no configuration/invalid
-async fn client_start(config: configuration::WifiClientConfig) -> Result<(), Error> {
-    Ok(())
-}
-
-// shutdown client
-async fn client_shutdown() -> Result<(), Error> {
+async fn client_start(
+    network_state: NetworkState,
+    config: configuration::WifiClientConfig,
+) -> Result<(), Error> {
+    // TODO: implement client start
     Ok(())
 }
 
@@ -42,17 +70,35 @@ async fn client_shutdown() -> Result<(), Error> {
 // returns:
 // - success - AP started
 // - error - hardware failure?
-async fn ap_start(config: configuration::WifiApConfig) -> Result<(), Error> {
+async fn ap_start(
+    network_state: NetworkState,
+    config: configuration::WifiApConfig,
+) -> Result<(), Error> {
     Ok(())
 }
 
-// shutdown access point
-async fn ap_shutdown() -> Result<(), Error> {
+// shutdown access point or client
+async fn shutdown(network_state: NetworkState) -> Result<(), Error> {
+    // we must tear down the AP when we are done
+    // we must get the AP from the session, which must be retrieved first
+    let session = iwdrs::session::Session::new().await.unwrap();
+    let access_points = session.access_points().await.unwrap();
+    let access_point = match access_points.first() {
+        Some(ap) => ap,
+        _ => return Err(Error::OperationFailure("Failed to find AP".to_string())),
+    };
+
+    match access_point.stop().await {
+        Ok(()) => println!("AP stopped."),
+        Err(_) => return Err(Error::OperationFailure("Failed to stop AP".to_string())),
+    }
+
     Ok(())
 }
 
 // scan for network (async blocks)
-async fn ap_scan_for_networks() -> Result<Vec<NetworkResult>, Error> {
+async fn scan_for_networks(network_state: NetworkState) -> Result<Vec<NetworkResult>, Error> {
+    // TODO: implement AP and client network scanning
     Ok(vec![])
 }
 
@@ -60,11 +106,23 @@ async fn ap_scan_for_networks() -> Result<Vec<NetworkResult>, Error> {
 // returns:
 // - success - connected to network
 // - error - failed to connect
-async fn attempt_connection(network: configuration::WifiClientConfig) -> Result<(), Error> {
+async fn attempt_connection(
+    network_state: NetworkState,
+    network: configuration::WifiClientConfig,
+) -> Result<(), Error> {
+    // TODO: implement client connection
     Ok(())
 }
 
 // get current operating mode and state
-async fn get_mode() -> Result<Mode, Error> {
-    Ok(Mode::Idle)
+async fn get_state(network_state: NetworkState) -> Result<State, Error> {
+    match network_state.mode {
+        Mode::Idle => Ok(State::Idle),
+        Mode::AccessPoint => Ok(State::AccessPoint),
+        Mode::Client => {
+            // client mode requires that we get the connection state
+            // TODO: implement this
+            Ok(State::Client(ClientState::Disconnected))
+        }
+    }
 }
