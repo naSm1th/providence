@@ -5,12 +5,12 @@
 //   2. Dynamic configuration (generally configured for a user's environment; in embedded
 //      development this would be persisted in a writable partition).
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct WifiAdapterConfig {
     pub adapter_name: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum ClientIpConfig {
     Dhcp,
     Manual {
@@ -21,28 +21,28 @@ pub enum ClientIpConfig {
     },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum NetworkSecurityConfig {
     Open,
     Psk { password: String },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct WifiClientConfig {
     network_name: String,
     network_security: NetworkSecurityConfig,
     network_ip_config: ClientIpConfig,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ApIpConfig {
-    ip_addr: std::net::Ipv4Addr,
-    subnet_mask: std::net::Ipv4Addr,
+    pub ip_addr: std::net::Ipv4Addr,
+    pub subnet_mask: std::net::Ipv4Addr,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct WifiApConfig {
-    network_name: String,
-    network_security: NetworkSecurityConfig,
-    network_ip_config: ApIpConfig,
+    pub network_name: String,
+    pub network_password: String,
+    pub network_ip_config: ApIpConfig,
 }

@@ -42,6 +42,8 @@ pub struct NetworkState {
     // TODO: make this private once this wrapper is complete and main is cleaned up
     pub iwd_handle: crate::network::iwd_wrapper::IwdHandle,
     // TODO: make this private once this wrapper is complete and main is cleaned up
+    pub adapter_config: configuration::WifiAdapterConfig,
+    // TODO: make this private once this wrapper is complete and main is cleaned up
     pub mode: Mode,
 }
 
@@ -52,10 +54,17 @@ impl NetworkState {
         {
             Ok(value) => Ok(Self {
                 iwd_handle: value,
+                adapter_config: config.clone(),
                 mode: Mode::Idle,
             }),
             Err(_) => Err(Error::InvalidConfiguration),
         }
+    }
+
+    pub async fn reinit(original: &mut Self) -> Result<(), Error> {
+        let new = Self::new(&original.adapter_config).await?;
+        original.iwd_handle = new.iwd_handle;
+        Ok(())
     }
 }
 
@@ -77,17 +86,84 @@ pub async fn client_start(
 // - success - AP started
 // - error - hardware failure?
 pub async fn ap_start(
-    network_state: NetworkState,
-    config: configuration::WifiApConfig,
+    network_handle: &mut NetworkState,
+    config: &configuration::WifiApConfig,
 ) -> Result<(), Error> {
+    // first, ensure the device is in AP mode
+    match iwd_wrapper::get_device_mode(&network_handle.iwd_handle).await {
+        Ok(iwdrs::modes::Mode::Ap) => println!("Device in AP mode already"),
+        Ok(iwdrs::modes::Mode::Station) => {
+            println!("Device in station mode. Switching to AP mode.");
+            match iwd_wrapper::set_device_mode(&network_handle.iwd_handle, iwdrs::modes::Mode::Ap)
+                .await
+            {
+                Ok(()) => println!("Done."),
+                _ => {
+                    return Err(Error::OperationFailure(
+                        "Failed to switch to AP mode.".to_string(),
+                    ));
+                }
+            }
+        }
+        _ => {
+            return Err(Error::OperationFailure(
+                "Failed to retrieve device mode.".to_string(),
+            ));
+        }
+    }
+
+    // second, ensure the device is powered
+    match iwd_wrapper::get_device_powered(&network_handle.iwd_handle).await {
+        Ok(true) => println!("Device already powered on."),
+        Ok(false) => {
+            println!("Device powered off. Powering on.");
+            match iwd_wrapper::set_device_powered(&network_handle.iwd_handle, true).await {
+                Ok(()) => println!("Done."),
+                _ => {
+                    return Err(Error::OperationFailure(
+                        "Failed to power on device.".to_string(),
+                    ));
+                }
+            }
+        }
+        _ => {
+            return Err(Error::OperationFailure(
+                "Failed to retrieve device power state.".to_string(),
+            ));
+        }
+    }
+
+    // after switching modes and power, we seem to need to reset the handle
+    NetworkState::reinit(network_handle)
+        .await
+        .map_err(|_| Error::OperationFailure("Failed to get IWD handle".to_string()))?;
+
+    // now that the device is in AP mode, get the AP handle
+    let access_point = iwd_wrapper::get_first_access_point(&network_handle.iwd_handle)
+        .await
+        .map_err(Error::OperationFailure)?;
+
+    match access_point
+        .start(&config.network_name, &config.network_password)
+        .await
+    {
+        Ok(()) => println!("AP started."),
+        Err(_) => return Err(Error::OperationFailure("Failed to start AP".to_string())),
+    }
+
+    network_handle.mode = Mode::AccessPoint;
+
     Ok(())
 }
 
 // shutdown access point or client
-pub async fn shutdown(network_state: &NetworkState) -> Result<(), Error> {
+pub async fn shutdown(network_state: &mut NetworkState) -> Result<(), Error> {
     iwd_wrapper::stop_device(&network_state.iwd_handle)
         .await
         .map_err(Error::OperationFailure)
+        .map(|_| {
+            network_state.mode = Mode::AccessPoint;
+        })
 }
 
 // scan for network (async blocks)
