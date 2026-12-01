@@ -7,43 +7,49 @@ pub mod iwd_wrapper;
 
 use crate::configuration;
 
-enum Error {
+pub enum Error {
     InvalidConfiguration,
     HardwareFailure,
     OperationFailure(String),
 }
 
-enum Mode {
+pub enum Mode {
     Idle,
     AccessPoint,
     Client,
 }
 
-enum ClientState {
+pub enum ClientState {
     Connected,
     Disconnected,
 }
 
-enum State {
+pub enum State {
     Idle,
     AccessPoint,
     Client(ClientState),
 }
 
-struct NetworkResult {
+#[derive(Debug)]
+pub struct NetworkResult {
     network_name: String,
     network_security: configuration::NetworkSecurityConfig,
-    signal_strength: u32,
+    signal_strength: i16,
+    is_connected: bool,
 }
 
 pub struct NetworkState {
-    iwd_handle: crate::network::iwd_wrapper::IwdHandle,
-    mode: Mode,
+    // TODO: make this private once this wrapper is complete and main is cleaned up
+    pub iwd_handle: crate::network::iwd_wrapper::IwdHandle,
+    // TODO: make this private once this wrapper is complete and main is cleaned up
+    pub mode: Mode,
 }
 
 impl NetworkState {
-    pub async fn new(config: configuration::WifiAdapterConfig) -> Result<Self, Error> {
-        match crate::network::iwd_wrapper::get_iwd_connection_by_name(config.adapter_name).await {
+    pub async fn new(config: &configuration::WifiAdapterConfig) -> Result<Self, Error> {
+        match crate::network::iwd_wrapper::get_iwd_connection_by_name(config.adapter_name.clone())
+            .await
+        {
             Ok(value) => Ok(Self {
                 iwd_handle: value,
                 mode: Mode::Idle,
@@ -58,7 +64,7 @@ impl NetworkState {
 // - success - connected
 // - success - not yet connected
 // - error - no configuration/invalid
-async fn client_start(
+pub async fn client_start(
     network_state: NetworkState,
     config: configuration::WifiClientConfig,
 ) -> Result<(), Error> {
@@ -70,7 +76,7 @@ async fn client_start(
 // returns:
 // - success - AP started
 // - error - hardware failure?
-async fn ap_start(
+pub async fn ap_start(
     network_state: NetworkState,
     config: configuration::WifiApConfig,
 ) -> Result<(), Error> {
@@ -78,7 +84,7 @@ async fn ap_start(
 }
 
 // shutdown access point or client
-async fn shutdown(network_state: NetworkState) -> Result<(), Error> {
+pub async fn shutdown(network_state: NetworkState) -> Result<(), Error> {
     // we must tear down the AP when we are done
     // we must get the AP from the session, which must be retrieved first
     let session = iwdrs::session::Session::new().await.unwrap();
@@ -97,16 +103,59 @@ async fn shutdown(network_state: NetworkState) -> Result<(), Error> {
 }
 
 // scan for network (async blocks)
-async fn scan_for_networks(network_state: NetworkState) -> Result<Vec<NetworkResult>, Error> {
-    // TODO: implement AP and client network scanning
-    Ok(vec![])
+pub async fn scan_for_networks(network_state: &NetworkState) -> Result<Vec<NetworkResult>, Error> {
+    match network_state.mode {
+        Mode::AccessPoint => {
+            let access_point = iwd_wrapper::get_first_access_point(&network_state.iwd_handle)
+                .await
+                .map_err(Error::OperationFailure)?;
+            let raw_networks = iwd_wrapper::access_point_scan_for_networks(&access_point)
+                .await
+                .map_err(Error::OperationFailure)?
+                .iter()
+                .filter_map(|network| {
+                    if let Some(int_strength) = network["SignalStrength"]
+                        .split(" ")
+                        .nth(1)
+                        .and_then(|val| val.parse::<i16>().ok())
+                        && let Some(security_type) = match network["Type"]
+                            .trim()
+                            .trim_matches('"')
+                            .to_lowercase()
+                            .as_str()
+                        {
+                            "psk" => Some(configuration::NetworkSecurityConfig::Psk {
+                                password: "".to_string(),
+                            }),
+                            "open" => Some(configuration::NetworkSecurityConfig::Open),
+                            _ => None,
+                        }
+                    {
+                        return Some(NetworkResult {
+                            network_name: network["Name"].clone().trim_matches('"').to_string(),
+                            network_security: security_type,
+                            signal_strength: int_strength,
+                            is_connected: false,
+                        });
+                    }
+                    None
+                })
+                .collect();
+            Ok(raw_networks)
+        }
+        Mode::Client => {
+            // TODO: implement this
+            Ok(vec![])
+        }
+        Mode::Idle => Err(Error::InvalidConfiguration),
+    }
 }
 
 // attempt connection to network
 // returns:
 // - success - connected to network
 // - error - failed to connect
-async fn attempt_connection(
+pub async fn attempt_connection(
     network_state: NetworkState,
     network: configuration::WifiClientConfig,
 ) -> Result<(), Error> {
@@ -115,7 +164,7 @@ async fn attempt_connection(
 }
 
 // get current operating mode and state
-async fn get_state(network_state: NetworkState) -> Result<State, Error> {
+pub async fn get_state(network_state: NetworkState) -> Result<State, Error> {
     match network_state.mode {
         Mode::Idle => Ok(State::Idle),
         Mode::AccessPoint => Ok(State::AccessPoint),

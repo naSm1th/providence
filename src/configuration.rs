@@ -24,8 +24,7 @@ pub enum ClientIpConfig {
 #[derive(Debug)]
 pub enum NetworkSecurityConfig {
     Open,
-    Wpa { password: String },
-    Wpa2 { password: String },
+    Psk { password: String },
 }
 
 #[derive(Debug)]

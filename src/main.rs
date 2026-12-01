@@ -10,22 +10,27 @@ async fn main() -> Result<(), String> {
         providence::network::iwd_wrapper::get_iwd_connection_by_name(WIRELESS_DEVICE_NAME).await?;
 
     ctrlc::set_handler(move || {
-        let res: Result<(), String> =
-            tokio::runtime::Handle::current().block_on(shutdown(&iwd_handle_for_shutdown));
+        let res: Result<(), String> = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(shutdown(&iwd_handle_for_shutdown));
         std::process::exit(if res.is_ok() { 0 } else { 1 });
     })
     .expect("Error setting Ctrl-C handler");
 
-    let iwd_handle =
-        providence::network::iwd_wrapper::get_iwd_connection_by_name(WIRELESS_DEVICE_NAME).await?;
+    let network_adapter_config = providence::configuration::WifiAdapterConfig {
+        adapter_name: "wlan0".to_string(),
+    };
+    let network_handle = providence::network::NetworkState::new(&network_adapter_config)
+        .await
+        .map_err(|_| "Failed to get IWD handle".to_string())?;
 
     // first, ensure the device is in AP mode
-    match providence::network::iwd_wrapper::get_device_mode(&iwd_handle).await {
+    match providence::network::iwd_wrapper::get_device_mode(&network_handle.iwd_handle).await {
         Ok(iwdrs::modes::Mode::Ap) => println!("Device in AP mode already"),
         Ok(iwdrs::modes::Mode::Station) => {
             println!("Device in station mode. Switching to AP mode.");
             match providence::network::iwd_wrapper::set_device_mode(
-                &iwd_handle,
+                &network_handle.iwd_handle,
                 iwdrs::modes::Mode::Ap,
             )
             .await
@@ -38,11 +43,16 @@ async fn main() -> Result<(), String> {
     }
 
     // second, ensure the device is powered
-    match providence::network::iwd_wrapper::get_device_powered(&iwd_handle).await {
+    match providence::network::iwd_wrapper::get_device_powered(&network_handle.iwd_handle).await {
         Ok(true) => println!("Device already powered on."),
         Ok(false) => {
             println!("Device powered off. Powering on.");
-            match providence::network::iwd_wrapper::set_device_powered(&iwd_handle, true).await {
+            match providence::network::iwd_wrapper::set_device_powered(
+                &network_handle.iwd_handle,
+                true,
+            )
+            .await
+            {
                 Ok(()) => println!("Done."),
                 _ => return Err("Failed to power on device.".to_string()),
             }
@@ -50,25 +60,34 @@ async fn main() -> Result<(), String> {
         _ => return Err("Failed to retrieve device power state.".to_string()),
     }
 
+    // after switching modes and power, we seem to need to reset the handle
+    let mut network_handle = providence::network::NetworkState::new(&network_adapter_config)
+        .await
+        .map_err(|_| "Failed to get IWD handle".to_string())?;
+
     // now that the device is in AP mode, get the AP handle
     let access_point =
-        providence::network::iwd_wrapper::get_first_access_point(&iwd_handle).await?;
+        providence::network::iwd_wrapper::get_first_access_point(&network_handle.iwd_handle)
+            .await?;
 
     match access_point.start("bananya", "nyanyanya").await {
         Ok(()) => println!("AP started."),
         Err(_) => return Err("Failed to start AP".to_string()),
     }
 
+    // TODO: remove this manual mode setting once we flip over to the full wrapper
+    network_handle.mode = providence::network::Mode::AccessPoint;
+
     // TODO: spawn a task to repeatedly scan and collect network list
-    match providence::network::iwd_wrapper::access_point_scan_for_networks(&access_point).await {
+    match providence::network::scan_for_networks(&network_handle).await {
         Ok(networks) => {
             for network in networks {
                 println!("{:?}", network);
             }
         }
-        Err(error) => {
-            shutdown(&iwd_handle).await?;
-            return Err(error);
+        Err(_) => {
+            shutdown(&network_handle.iwd_handle).await?;
+            return Err("Failed to scan for networks".to_string());
         }
     }
 
@@ -79,5 +98,5 @@ async fn main() -> Result<(), String> {
         .read_line(&mut buffer)
         .expect("Failed to read line");
 
-    return shutdown(&iwd_handle).await;
+    return shutdown(&network_handle.iwd_handle).await;
 }

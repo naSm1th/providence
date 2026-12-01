@@ -146,17 +146,18 @@ pub async fn get_first_access_point(
 ) -> Result<iwdrs::access_point::AccessPoint, String> {
     // do this in a loop because this seems to take a while
     loop {
-        let access_points = get_access_points(&handle).await?;
+        let access_points = get_access_points(handle).await?;
         if let Some(ap) = access_points.first() {
             break Ok(ap.clone());
         }
-        tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        println!(".");
+        tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
     }
 }
 
 pub async fn access_point_scan_for_networks(
     access_point: &iwdrs::access_point::AccessPoint,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<std::collections::HashMap<String, String>>, String> {
     access_point
         .scan()
         .await
@@ -167,10 +168,7 @@ pub async fn access_point_scan_for_networks(
     }
 
     match access_point.networks().await {
-        Ok(value) => Ok(value
-            .iter()
-            .map(|network| format!("{:?}", network))
-            .collect()),
+        Ok(value) => Ok(value),
         Err(_) => Err("Failed to get list of networks".to_string()),
     }
 }
