@@ -1,25 +1,29 @@
 const WIRELESS_DEVICE_NAME: &str = "wlan0";
 
-async fn shutdown(iwd_handle: &providence::network::iwd_wrapper::IwdHandle) -> Result<(), String> {
-    providence::network::iwd_wrapper::stop_device(iwd_handle).await
+async fn shutdown(network_state: &providence::network::NetworkState) -> Result<(), String> {
+    providence::network::shutdown(network_state)
+        .await
+        .map_err(|_| "Failed to shut down hardware".to_string())
 }
 
 #[tokio::main]
 async fn main() -> Result<(), String> {
-    let iwd_handle_for_shutdown =
-        providence::network::iwd_wrapper::get_iwd_connection_by_name(WIRELESS_DEVICE_NAME).await?;
+    let network_adapter_config = providence::configuration::WifiAdapterConfig {
+        adapter_name: WIRELESS_DEVICE_NAME.to_string(),
+    };
+    let network_handle_for_shutdown =
+        providence::network::NetworkState::new(&network_adapter_config)
+            .await
+            .map_err(|_| "Failed to get IWD handle".to_string())?;
 
     ctrlc::set_handler(move || {
         let res: Result<(), String> = tokio::runtime::Runtime::new()
             .unwrap()
-            .block_on(shutdown(&iwd_handle_for_shutdown));
+            .block_on(shutdown(&network_handle_for_shutdown));
         std::process::exit(if res.is_ok() { 0 } else { 1 });
     })
     .expect("Error setting Ctrl-C handler");
 
-    let network_adapter_config = providence::configuration::WifiAdapterConfig {
-        adapter_name: "wlan0".to_string(),
-    };
     let network_handle = providence::network::NetworkState::new(&network_adapter_config)
         .await
         .map_err(|_| "Failed to get IWD handle".to_string())?;
@@ -86,7 +90,7 @@ async fn main() -> Result<(), String> {
             }
         }
         Err(_) => {
-            shutdown(&network_handle.iwd_handle).await?;
+            shutdown(&network_handle).await?;
             return Err("Failed to scan for networks".to_string());
         }
     }
@@ -98,5 +102,5 @@ async fn main() -> Result<(), String> {
         .read_line(&mut buffer)
         .expect("Failed to read line");
 
-    return shutdown(&network_handle.iwd_handle).await;
+    return shutdown(&network_handle).await;
 }

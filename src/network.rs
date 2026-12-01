@@ -84,22 +84,10 @@ pub async fn ap_start(
 }
 
 // shutdown access point or client
-pub async fn shutdown(network_state: NetworkState) -> Result<(), Error> {
-    // we must tear down the AP when we are done
-    // we must get the AP from the session, which must be retrieved first
-    let session = iwdrs::session::Session::new().await.unwrap();
-    let access_points = session.access_points().await.unwrap();
-    let access_point = match access_points.first() {
-        Some(ap) => ap,
-        _ => return Err(Error::OperationFailure("Failed to find AP".to_string())),
-    };
-
-    match access_point.stop().await {
-        Ok(()) => println!("AP stopped."),
-        Err(_) => return Err(Error::OperationFailure("Failed to stop AP".to_string())),
-    }
-
-    Ok(())
+pub async fn shutdown(network_state: &NetworkState) -> Result<(), Error> {
+    iwd_wrapper::stop_device(&network_state.iwd_handle)
+        .await
+        .map_err(Error::OperationFailure)
 }
 
 // scan for network (async blocks)
