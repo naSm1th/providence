@@ -6,25 +6,10 @@ async fn shutdown(network_state: &mut providence::network::NetworkState) -> Resu
         .map_err(|_| "Failed to shut down hardware".to_string())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), String> {
-    let network_adapter_config = providence::configuration::WifiAdapterConfig {
-        adapter_name: WIRELESS_DEVICE_NAME.to_string(),
-    };
-    let mut network_handle_for_shutdown =
-        providence::network::NetworkState::new(&network_adapter_config)
-            .await
-            .map_err(|_| "Failed to get IWD handle".to_string())?;
-
-    ctrlc::set_handler(move || {
-        let res: Result<(), String> = tokio::runtime::Runtime::new()
-            .unwrap()
-            .block_on(shutdown(&mut network_handle_for_shutdown));
-        std::process::exit(if res.is_ok() { 0 } else { 1 });
-    })
-    .expect("Error setting Ctrl-C handler");
-
-    let mut network_handle = providence::network::NetworkState::new(&network_adapter_config)
+async fn run_providence(
+    network_adapter_config: &providence::configuration::WifiAdapterConfig,
+) -> Result<(), String> {
+    let mut network_handle = providence::network::NetworkState::new(network_adapter_config)
         .await
         .map_err(|_| "Failed to get IWD handle".to_string())?;
 
@@ -61,5 +46,36 @@ async fn main() -> Result<(), String> {
         .read_line(&mut buffer)
         .expect("Failed to read line");
 
-    return shutdown(&mut network_handle).await;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), String> {
+    let network_adapter_config = providence::configuration::WifiAdapterConfig {
+        adapter_name: WIRELESS_DEVICE_NAME.to_string(),
+    };
+    let mut network_handle_for_shutdown =
+        providence::network::NetworkState::new(&network_adapter_config)
+            .await
+            .map_err(|_| "Failed to get IWD handle".to_string())?;
+
+    ctrlc::set_handler(move || {
+        let res: Result<(), String> = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(shutdown(&mut network_handle_for_shutdown));
+        std::process::exit(if res.is_ok() { 0 } else { 1 });
+    })
+    .expect("Error setting Ctrl-C handler");
+
+    let run_result = run_providence(&network_adapter_config).await;
+
+    let mut network_handle_for_shutdown =
+        providence::network::NetworkState::new(&network_adapter_config)
+            .await
+            .map_err(|_| "Failed to get IWD handle".to_string())?;
+    let shutdown_result = shutdown(&mut network_handle_for_shutdown).await;
+
+    // we return the run result if error; else the shutdown result
+    run_result.as_ref()?;
+    shutdown_result
 }
