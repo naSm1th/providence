@@ -4,6 +4,7 @@
 mod ap;
 mod client;
 pub mod iwd_wrapper;
+mod rtnetlink;
 
 use crate::configuration;
 
@@ -11,6 +12,16 @@ pub enum Error {
     InvalidConfiguration,
     HardwareFailure,
     OperationFailure(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::result::Result<(), std::fmt::Error> {
+        match self {
+            Error::InvalidConfiguration => write!(f, "Invalid configuration"),
+            Error::HardwareFailure => write!(f, "Hardware failure"),
+            Error::OperationFailure(err_msg) => write!(f, "Operation failed: {}", err_msg),
+        }
+    }
 }
 
 pub enum Mode {
@@ -89,6 +100,11 @@ pub async fn ap_start(
     network_handle: &mut NetworkState,
     config: &configuration::WifiApConfig,
 ) -> Result<(), Error> {
+    // flush all IP addresses
+    rtnetlink::flush_ip_addrs_on_iface(network_handle.adapter_config.adapter_name.clone())
+        .await
+        .map_err(Error::OperationFailure)?;
+
     // first, ensure the device is in AP mode
     match iwd_wrapper::get_device_mode(&network_handle.iwd_handle).await {
         Ok(iwdrs::modes::Mode::Ap) => println!("Device in AP mode already"),
@@ -153,11 +169,23 @@ pub async fn ap_start(
 
     network_handle.mode = Mode::AccessPoint;
 
+    rtnetlink::set_ip_addr_on_iface(
+        network_handle.adapter_config.adapter_name.clone(),
+        // std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 120, 2)),
+        config.network_ip_config.ip_addr,
+        config.network_ip_config.subnet_mask,
+    )
+    .await
+    .map_err(Error::OperationFailure)?;
+
     Ok(())
 }
 
 // shutdown access point or client
 pub async fn shutdown(network_state: &mut NetworkState) -> Result<(), Error> {
+    rtnetlink::flush_ip_addrs_on_iface(network_state.adapter_config.adapter_name.clone())
+        .await
+        .map_err(Error::OperationFailure)?;
     iwd_wrapper::stop_device(&network_state.iwd_handle)
         .await
         .map_err(Error::OperationFailure)

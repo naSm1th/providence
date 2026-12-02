@@ -24,7 +24,7 @@ async fn run_providence(
 
     providence::network::ap_start(&mut network_handle, &ap_config)
         .await
-        .map_err(|_| "Failed to start AP".to_string())?;
+        .map_err(|e| format!("Failed to start AP: {}", e))?;
 
     // TODO: spawn a task to repeatedly scan and collect network list
     match providence::network::scan_for_networks(&network_handle).await {
