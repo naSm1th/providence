@@ -1,0 +1,241 @@
+// This file contains high-level network operations. It acts as a wrapper around lower-level
+// operations contained in ap.rs (access point operations) and client.rs (wifi client operations).
+
+mod ap;
+mod client;
+pub mod iwd_wrapper;
+
+use crate::configuration;
+
+pub enum Error {
+    InvalidConfiguration,
+    HardwareFailure,
+    OperationFailure(String),
+}
+
+pub enum Mode {
+    Idle,
+    AccessPoint,
+    Client,
+}
+
+pub enum ClientState {
+    Connected,
+    Disconnected,
+}
+
+pub enum State {
+    Idle,
+    AccessPoint,
+    Client(ClientState),
+}
+
+#[derive(Debug)]
+pub struct NetworkResult {
+    network_name: String,
+    network_security: configuration::NetworkSecurityConfig,
+    signal_strength: i16,
+    is_connected: bool,
+}
+
+pub struct NetworkState {
+    // TODO: make this private once this wrapper is complete and main is cleaned up
+    pub iwd_handle: crate::network::iwd_wrapper::IwdHandle,
+    // TODO: make this private once this wrapper is complete and main is cleaned up
+    pub adapter_config: configuration::WifiAdapterConfig,
+    // TODO: make this private once this wrapper is complete and main is cleaned up
+    pub mode: Mode,
+}
+
+impl NetworkState {
+    pub async fn new(config: &configuration::WifiAdapterConfig) -> Result<Self, Error> {
+        match crate::network::iwd_wrapper::get_iwd_connection_by_name(config.adapter_name.clone())
+            .await
+        {
+            Ok(value) => Ok(Self {
+                iwd_handle: value,
+                adapter_config: config.clone(),
+                mode: Mode::Idle,
+            }),
+            Err(_) => Err(Error::InvalidConfiguration),
+        }
+    }
+
+    pub async fn reinit(original: &mut Self) -> Result<(), Error> {
+        let new = Self::new(&original.adapter_config).await?;
+        original.iwd_handle = new.iwd_handle;
+        Ok(())
+    }
+}
+
+// attempt to start in client mode
+// returns:
+// - success - connected
+// - success - not yet connected
+// - error - no configuration/invalid
+pub async fn client_start(
+    network_state: NetworkState,
+    config: configuration::WifiClientConfig,
+) -> Result<(), Error> {
+    // TODO: implement client start
+    Ok(())
+}
+
+// attempt to start in access point mode
+// returns:
+// - success - AP started
+// - error - hardware failure?
+pub async fn ap_start(
+    network_handle: &mut NetworkState,
+    config: &configuration::WifiApConfig,
+) -> Result<(), Error> {
+    // first, ensure the device is in AP mode
+    match iwd_wrapper::get_device_mode(&network_handle.iwd_handle).await {
+        Ok(iwdrs::modes::Mode::Ap) => println!("Device in AP mode already"),
+        Ok(iwdrs::modes::Mode::Station) => {
+            println!("Device in station mode. Switching to AP mode.");
+            match iwd_wrapper::set_device_mode(&network_handle.iwd_handle, iwdrs::modes::Mode::Ap)
+                .await
+            {
+                Ok(()) => println!("Done."),
+                _ => {
+                    return Err(Error::OperationFailure(
+                        "Failed to switch to AP mode.".to_string(),
+                    ));
+                }
+            }
+        }
+        _ => {
+            return Err(Error::OperationFailure(
+                "Failed to retrieve device mode.".to_string(),
+            ));
+        }
+    }
+
+    // second, ensure the device is powered
+    match iwd_wrapper::get_device_powered(&network_handle.iwd_handle).await {
+        Ok(true) => println!("Device already powered on."),
+        Ok(false) => {
+            println!("Device powered off. Powering on.");
+            match iwd_wrapper::set_device_powered(&network_handle.iwd_handle, true).await {
+                Ok(()) => println!("Done."),
+                _ => {
+                    return Err(Error::OperationFailure(
+                        "Failed to power on device.".to_string(),
+                    ));
+                }
+            }
+        }
+        _ => {
+            return Err(Error::OperationFailure(
+                "Failed to retrieve device power state.".to_string(),
+            ));
+        }
+    }
+
+    // after switching modes and power, we seem to need to reset the handle
+    NetworkState::reinit(network_handle)
+        .await
+        .map_err(|_| Error::OperationFailure("Failed to get IWD handle".to_string()))?;
+
+    // now that the device is in AP mode, get the AP handle
+    let access_point = iwd_wrapper::get_first_access_point(&network_handle.iwd_handle)
+        .await
+        .map_err(Error::OperationFailure)?;
+
+    match access_point
+        .start(&config.network_name, &config.network_password)
+        .await
+    {
+        Ok(()) => println!("AP started."),
+        Err(_) => return Err(Error::OperationFailure("Failed to start AP".to_string())),
+    }
+
+    network_handle.mode = Mode::AccessPoint;
+
+    Ok(())
+}
+
+// shutdown access point or client
+pub async fn shutdown(network_state: &mut NetworkState) -> Result<(), Error> {
+    iwd_wrapper::stop_device(&network_state.iwd_handle)
+        .await
+        .map_err(Error::OperationFailure)
+        .map(|_| {
+            network_state.mode = Mode::AccessPoint;
+        })
+}
+
+// scan for network (async blocks)
+pub async fn scan_for_networks(network_state: &NetworkState) -> Result<Vec<NetworkResult>, Error> {
+    match network_state.mode {
+        Mode::AccessPoint => {
+            let access_point = iwd_wrapper::get_first_access_point(&network_state.iwd_handle)
+                .await
+                .map_err(Error::OperationFailure)?;
+            let raw_networks = iwd_wrapper::access_point_scan_for_networks(&access_point)
+                .await
+                .map_err(Error::OperationFailure)?
+                .iter()
+                .filter_map(|network| {
+                    if let Some(int_strength) = network["SignalStrength"]
+                        .split(" ")
+                        .nth(1)
+                        .and_then(|val| val.parse::<i16>().ok())
+                        && let Some(security_type) = match network["Type"]
+                            .trim()
+                            .trim_matches('"')
+                            .to_lowercase()
+                            .as_str()
+                        {
+                            "psk" => Some(configuration::NetworkSecurityConfig::Psk {
+                                password: "".to_string(),
+                            }),
+                            "open" => Some(configuration::NetworkSecurityConfig::Open),
+                            _ => None,
+                        }
+                    {
+                        return Some(NetworkResult {
+                            network_name: network["Name"].clone().trim_matches('"').to_string(),
+                            network_security: security_type,
+                            signal_strength: int_strength,
+                            is_connected: false,
+                        });
+                    }
+                    None
+                })
+                .collect();
+            Ok(raw_networks)
+        }
+        Mode::Client => {
+            // TODO: implement this
+            Ok(vec![])
+        }
+        Mode::Idle => Err(Error::InvalidConfiguration),
+    }
+}
+
+// attempt connection to network
+// returns:
+// - success - connected to network
+// - error - failed to connect
+pub async fn attempt_connection(
+    network_state: NetworkState,
+    network: configuration::WifiClientConfig,
+) -> Result<(), Error> {
+    // TODO: implement client connection
+    Ok(())
+}
+
+// get current operating mode and state
+pub async fn get_state(network_state: NetworkState) -> Result<State, Error> {
+    match network_state.mode {
+        Mode::Idle => Ok(State::Idle),
+        Mode::AccessPoint => Ok(State::AccessPoint),
+        Mode::Client => {
+            // client mode requires that we get the connection state
+            // TODO: implement this
+            Ok(State::Client(ClientState::Disconnected))
+        }
+    }
+}

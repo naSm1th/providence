@@ -1,121 +1,43 @@
 const WIRELESS_DEVICE_NAME: &str = "wlan0";
 
-async fn get_device_by_name(
-    session: &iwdrs::session::Session,
-    name: &str,
-) -> Result<iwdrs::device::Device, String> {
-    let devices: Vec<iwdrs::device::Device> = session.devices().await.unwrap();
-    let device_option: std::option::Option<&iwdrs::device::Device> =
-        futures::future::join_all(
-            devices
-                .iter()
-                .map(|dev: &iwdrs::device::Device| async move {
-                    (dev, dev.name().await.unwrap().eq(name))
-                }), // .collect(),
-        )
+async fn shutdown(network_state: &mut providence::network::NetworkState) -> Result<(), String> {
+    providence::network::shutdown(network_state)
         .await
-        .into_iter()
-        .filter_map(|(dev, valid)| if valid { Some(dev) } else { None })
-        .collect::<Vec<&iwdrs::device::Device>>()
-        .first()
-        .map(|dev| &**dev);
-
-    let device = match device_option {
-        Some(device) => device,
-        _ => return Err(format!("Could not find device {}", name)),
-    };
-
-    Ok(device.clone())
+        .map_err(|_| "Failed to shut down hardware".to_string())
 }
 
-async fn shutdown() -> Result<(), String> {
-    // we must tear down the AP when we are done
-    // we must get the AP from the session, which must be retrieved first
-    let session = iwdrs::session::Session::new().await.unwrap();
-    let access_points = session.access_points().await.unwrap();
-    let access_point = match access_points.first() {
-        Some(ap) => ap,
-        _ => return Err("Failed to find AP".to_string()),
+async fn run_providence(
+    network_adapter_config: &providence::configuration::WifiAdapterConfig,
+) -> Result<(), String> {
+    let mut network_handle = providence::network::NetworkState::new(network_adapter_config)
+        .await
+        .map_err(|_| "Failed to get IWD handle".to_string())?;
+
+    let ap_config = providence::configuration::WifiApConfig {
+        network_name: "bananya".to_string(),
+        network_password: "nyanyanya".to_string(),
+        network_ip_config: providence::configuration::ApIpConfig {
+            ip_addr: "192.168.24.1".parse::<std::net::Ipv4Addr>().unwrap(),
+            subnet_mask: "255.255.255.0".parse::<std::net::Ipv4Addr>().unwrap(),
+        },
     };
 
-    match access_point.stop().await {
-        Ok(()) => println!("AP stopped."),
-        Err(_) => return Err("Failed to stop AP".to_string()),
-    }
+    providence::network::ap_start(&mut network_handle, &ap_config)
+        .await
+        .map_err(|_| "Failed to start AP".to_string())?;
 
-    Ok(())
-}
-
-#[tokio::main]
-async fn main() -> Result<(), String> {
-    ctrlc::set_handler(move || {
-        let new_rt = tokio::runtime::Runtime::new()
-            .expect("Failed to create tokio runtime for Ctrl-C handler");
-        let res: Result<(), String> = new_rt.block_on(shutdown());
-        std::process::exit(if res.is_ok() { 0 } else { 1 });
-    })
-    .expect("Error setting Ctrl-C handler");
-
-    let session = iwdrs::session::Session::new().await.unwrap();
-    let device = match get_device_by_name(&session, WIRELESS_DEVICE_NAME).await {
-        Ok(dev) => dev,
-        Err(error) => return Err(error),
-    };
-
-    let adapter = device.adapter().await.unwrap();
-
-    println!(
-        "Modes support by adapter {} (for device {}): {}",
-        adapter.name().await.unwrap(),
-        device.name().await.unwrap(),
-        adapter.supported_modes().await.unwrap().join(", ")
-    );
-
-    // first, ensure the device is in AP mode
-    match device.get_mode().await {
-        Ok(iwdrs::modes::Mode::Ap) => println!("Device in AP mode already"),
-        Ok(iwdrs::modes::Mode::Station) => {
-            println!("Device in station mode. Switching to AP mode.");
-            match device.set_mode(iwdrs::modes::Mode::Ap).await {
-                Ok(()) => println!("Done."),
-                _ => return Err("Failed to switch to AP mode.".to_string()),
+    // TODO: spawn a task to repeatedly scan and collect network list
+    match providence::network::scan_for_networks(&network_handle).await {
+        Ok(networks) => {
+            for network in networks {
+                println!("{:?}", network);
             }
         }
-        _ => return Err("Failed to retrieve device mode.".to_string()),
-    }
-
-    // second, ensure the device is powered
-    match device.is_powered().await {
-        Ok(true) => println!("Device already powered on."),
-        Ok(false) => {
-            println!("Device powered off. Powering on.");
-            match device.set_power(true).await {
-                Ok(()) => println!("Done."),
-                _ => return Err("Failed to power on device.".to_string()),
-            }
+        Err(_) => {
+            shutdown(&mut network_handle).await?;
+            return Err("Failed to scan for networks".to_string());
         }
-        _ => return Err("Failed to retrieve device power state.".to_string()),
     }
-
-    let session = iwdrs::session::Session::new().await.unwrap();
-
-    // now that the device is in AP mode, get the AP handle
-    // do this in a loop because this seems to take a while
-    let access_point = loop {
-        let access_points = session.access_points().await.unwrap();
-        match access_points.first() {
-            Some(ap) => break ap.clone(),
-            _ => println!("."),
-        }
-        tokio::time::sleep(tokio::time::Duration::from_millis(2000)).await;
-    };
-
-    match access_point.start("bananya", "nyanyanya").await {
-        Ok(()) => println!("AP started."),
-        Err(_) => return Err("Failed to start AP".to_string()),
-    }
-
-    // tokio::time::sleep(tokio::time::Duration::from_millis(10000)).await;
 
     // wait for a button press to tear down and exit
     println!("\nPress Enter to stop AP and exit...");
@@ -124,5 +46,36 @@ async fn main() -> Result<(), String> {
         .read_line(&mut buffer)
         .expect("Failed to read line");
 
-    return shutdown().await;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), String> {
+    let network_adapter_config = providence::configuration::WifiAdapterConfig {
+        adapter_name: WIRELESS_DEVICE_NAME.to_string(),
+    };
+    let mut network_handle_for_shutdown =
+        providence::network::NetworkState::new(&network_adapter_config)
+            .await
+            .map_err(|_| "Failed to get IWD handle".to_string())?;
+
+    ctrlc::set_handler(move || {
+        let res: Result<(), String> = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(shutdown(&mut network_handle_for_shutdown));
+        std::process::exit(if res.is_ok() { 0 } else { 1 });
+    })
+    .expect("Error setting Ctrl-C handler");
+
+    let run_result = run_providence(&network_adapter_config).await;
+
+    let mut network_handle_for_shutdown =
+        providence::network::NetworkState::new(&network_adapter_config)
+            .await
+            .map_err(|_| "Failed to get IWD handle".to_string())?;
+    let shutdown_result = shutdown(&mut network_handle_for_shutdown).await;
+
+    // we return the run result if error; else the shutdown result
+    run_result.as_ref()?;
+    shutdown_result
 }
