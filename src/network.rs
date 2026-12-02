@@ -3,7 +3,7 @@
 
 mod ap;
 mod client;
-pub mod iwd_wrapper;
+mod iwd_wrapper;
 mod rtnetlink;
 
 use crate::configuration;
@@ -50,12 +50,9 @@ pub struct NetworkResult {
 }
 
 pub struct NetworkState {
-    // TODO: make this private once this wrapper is complete and main is cleaned up
-    pub iwd_handle: crate::network::iwd_wrapper::IwdHandle,
-    // TODO: make this private once this wrapper is complete and main is cleaned up
-    pub adapter_config: configuration::WifiAdapterConfig,
-    // TODO: make this private once this wrapper is complete and main is cleaned up
-    pub mode: Mode,
+    iwd_handle: crate::network::iwd_wrapper::IwdHandle,
+    adapter_config: configuration::WifiAdapterConfig,
+    mode: Mode,
 }
 
 impl NetworkState {
