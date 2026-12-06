@@ -15,10 +15,17 @@ async fn run_dhcp_server(
 
     loop {
         // receive from socket
-        let (len, _addr) = socket
+        let (len, _addr) = match socket
             .recv_from(&mut buf)
             .await
-            .map_err(|_| "Failed to receive from socket")?;
+            .map_err(|e| format!("Failed to receive from socket: {:?}", e))
+        {
+            Ok(val) => val,
+            Err(e) => {
+                println!("{}", e);
+                return Err(e.to_string());
+            }
+        };
 
         // get current timestamp
         let current_time_ms: u64 = start_time.elapsed().as_millis() as u64;
@@ -28,13 +35,17 @@ async fn run_dhcp_server(
 
         // send response
         if let Some(reply) = &outcome.reply {
-            socket
+            match socket
                 .send_to(reply.bytes(), reply.destination())
                 .await
-                .map_err(|e| {
-                    println!("{:?}", e);
-                    "Failed to send to socket"
-                })?;
+                .map_err(|e| format!("Failed to send to socket: {:?}", e))
+            {
+                Ok(val) => val,
+                Err(e) => {
+                    println!("{}", e);
+                    return Err(e.to_string());
+                }
+            };
         }
     }
 }
