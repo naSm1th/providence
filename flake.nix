@@ -20,7 +20,9 @@
           buildInputs = [
             openssl
             pkg-config
-            rust-bin.stable.latest.default
+            (pkgs.rust-bin.stable.latest.default.override {
+              extensions = ["rust-src"];
+            })
             bash
           ];
 
