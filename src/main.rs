@@ -19,6 +19,8 @@ async fn run_providence(
         network_ip_config: providence::configuration::ApIpConfig {
             ip_addr: "192.168.24.1".parse::<std::net::Ipv4Addr>().unwrap(),
             subnet_mask: "255.255.255.0".parse::<std::net::Ipv4Addr>().unwrap(),
+            pool_start: "192.168.24.2".parse::<std::net::Ipv4Addr>().unwrap(),
+            pool_end: "192.168.24.200".parse::<std::net::Ipv4Addr>().unwrap(),
         },
     };
 
