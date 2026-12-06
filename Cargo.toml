@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 ctrlc = "3.5.2"
 futures = "0.3.32"
+hickory-server = { version = "0.26.4", default-features = false }
 iwdrs = { version = "0.2.6", features = ["tokio"] }
 leasehund = { version = "0.8.1", default-features = false }
 rtnetlink = "0.24.0"
