@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 futures = "0.3.32"
+hickory-dns = { version = "0.26.4", default-features = false }
 leasehund = { version = "0.8.1", default-features = false }
 log = "0.4.35"
 rtnetlink = "0.24.0"
