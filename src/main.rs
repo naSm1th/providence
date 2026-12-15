@@ -3,7 +3,7 @@ const WIRELESS_DEVICE_NAME: &str = "wlan0";
 async fn shutdown(network_state: &mut providence::network::NetworkState) -> Result<(), String> {
     providence::network::shutdown(network_state)
         .await
-        .map_err(|_| "Failed to shut down hardware".to_string())
+        .map_err(|e| format!("Failed to shut down hardware: {}", e))
 }
 
 async fn run_providence(
