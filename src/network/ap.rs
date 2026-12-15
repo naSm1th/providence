@@ -1,58 +1,213 @@
 // This file contains wifi access point operations.
 
-use crate::configuration;
+use crate::{configuration, network};
 
-pub struct ApHandle {
-    // TODO: implement me
+enum WpaSupplicantNetworkMode {
+    Station,
+    AccessPoint,
 }
 
-pub async fn start_ap(config: &configuration::WifiApConfig) -> Result<ApHandle, String> {
+impl WpaSupplicantNetworkMode {
+    fn to_num(&self) -> usize {
+        match self {
+            WpaSupplicantNetworkMode::Station => 0,
+            WpaSupplicantNetworkMode::AccessPoint => 2,
+        }
+    }
+}
+
+fn make_set_network_mode_string(
+    network_id: usize,
+    network_mode: WpaSupplicantNetworkMode,
+) -> String {
+    format!("set_network {} mode {}", network_id, network_mode.to_num())
+}
+
+fn make_set_network_frequency_string(network_id: usize, frequency: usize) -> String {
+    format!("set_network {} frequency {}", network_id, frequency)
+}
+
+#[derive(Debug, Clone)]
+enum OperatingMode {
+    Idle,
+    AccessPoint {
+        ap_config: configuration::WifiApConfig,
+        network_id: usize,
+    },
+    Station(configuration::WifiClientConfig),
+}
+
+struct InternalHandle {
+    client: wifi_ctrl::sta::RequestClient,
+    receiver: wifi_ctrl::sta::BroadcastReceiver,
+    runtime_join_handle: tokio::task::JoinHandle<()>,
+    mode: OperatingMode,
+}
+
+enum WpaState {
+    Idle,
+    Connected(InternalHandle),
+}
+
+pub struct Handle {
+    state: WpaState,
+    socket_path: String,
+}
+
+pub async fn connect_to_daemon(path: impl Into<String>) -> Result<Handle, String> {
+    let path_string = path.into();
     let mut wifi_setup = wifi_ctrl::sta::WifiSetup::new();
-    wifi_setup.set_socket_path("/var/run/wpa_supplicant/wlan0");
-    let broadcast = wifi_setup.get_broadcast_receiver();
-    let requester = wifi_setup.get_request_client();
+    wifi_setup.set_socket_path(&path_string);
+    let client = wifi_setup.get_request_client();
+    let receiver = wifi_setup.get_broadcast_receiver();
     let mut runtime = wifi_setup.complete();
 
-    let (_runtime, _app, _broadcast) = tokio::join!(
-        async move {
-            if let Err(e) = runtime.run().await {
-                println!("Error: {e}");
+    Ok(Handle {
+        state: WpaState::Connected(InternalHandle {
+            client,
+            receiver,
+            runtime_join_handle: tokio::spawn(async move {
+                if let Err(e) = runtime.run().await {
+                    println!("Error: {e}");
+                }
+            }),
+            mode: OperatingMode::Idle,
+        }),
+        socket_path: path_string,
+    })
+}
+
+pub async fn disconnect_from_daemon(handle: &mut Handle) -> Result<(), String> {
+    match &handle.state {
+        // if we're already disconnected then do nothing
+        WpaState::Idle => Ok(()),
+        WpaState::Connected(internal_handle) => {
+            // this is where we need to shut everything down
+            // ensure we are not in an active AP or Station mode
+            if matches!(internal_handle.mode, OperatingMode::Idle) {
+                return Err("Cannot disconnect with an AP or Station active.".to_string());
             }
-        },
-        app(requester),
-        broadcast_listener(broadcast),
-    );
-
-    Ok(ApHandle {})
+            // otherwise, shutdown here
+            internal_handle
+                .client
+                .shutdown()
+                .await
+                .map_err(|_| "Could not shut down client".to_string())?;
+            internal_handle.runtime_join_handle.abort_handle().abort();
+            handle.state = WpaState::Idle;
+            Ok(())
+        }
+    }
 }
 
-async fn app(requester: wifi_ctrl::sta::RequestClient) -> wifi_ctrl::Result {
-    println!("Requesting scan");
-    let scan = requester.get_scan().await?;
-    println!("Scan complete");
-    for scan in scan.iter() {
-        println!("   {:?}", scan);
-    }
+pub async fn start_ap(
+    handle: &mut Handle,
+    config: &configuration::WifiApConfig,
+) -> Result<(), String> {
+    // first, make sure we're connected to wpa_supplicant
+    match &mut handle.state {
+        WpaState::Idle => Err("Not connected to wpa_supplicant".to_string()),
+        WpaState::Connected(internal_handle) => {
+            match &internal_handle.mode {
+                OperatingMode::AccessPoint { .. } => {
+                    Err("Access point already active.".to_string())
+                }
+                OperatingMode::Station(_) => Err("Station already active.".to_string()),
+                OperatingMode::Idle => {
+                    // add_network (store network number as num)
+                    let network_id = internal_handle
+                        .client
+                        .add_network()
+                        .await
+                        .map_err(|_| "Failed to add network".to_string())?;
 
-    let networks = requester.get_networks().await?;
-    println!("Known networks");
-    for networks in networks.iter() {
-        println!("   {:?}", networks);
+                    // set_network num ssid "Amtrak tracker setup"
+                    if let Err(_) = internal_handle
+                        .client
+                        .set_network_ssid(network_id, config.network_name.clone())
+                        .await
+                    {
+                        let _ = internal_handle.client.remove_network(network_id).await;
+                        return Err("Failed to set network name".to_string());
+                    };
+
+                    // set_network num mode 2
+                    if let Err(_) = internal_handle
+                        .client
+                        .send_custom(make_set_network_mode_string(
+                            network_id,
+                            WpaSupplicantNetworkMode::AccessPoint,
+                        ))
+                        .await
+                    {
+                        let _ = internal_handle.client.remove_network(network_id).await;
+                        return Err("Failed to set network mode".to_string());
+                    }
+
+                    // set_network num key_mgmt NONE
+                    if let Err(_) = internal_handle
+                        .client
+                        .set_network_keymgmt(network_id, wifi_ctrl::sta::KeyMgmt::None)
+                        .await
+                    {
+                        let _ = internal_handle.client.remove_network(network_id).await;
+                        return Err("Failed to set network security mode".to_string());
+                    }
+
+                    // set_network num frequency 2412
+                    if let Err(_) = internal_handle
+                        .client
+                        .send_custom(make_set_network_frequency_string(network_id, 2412))
+                        .await
+                    {
+                        let _ = internal_handle.client.remove_network(network_id).await;
+                        return Err("Failed to set network frequency".to_string());
+                    }
+
+                    // enable_network num TODO: idk how to do this?
+                    // select_network num
+                    if let Err(_) = internal_handle.client.select_network(network_id).await {
+                        let _ = internal_handle.client.remove_network(network_id).await;
+                        return Err("Failed to select network".to_string());
+                    }
+
+                    // now update state
+                    internal_handle.mode = OperatingMode::AccessPoint {
+                        ap_config: config.clone(),
+                        network_id,
+                    };
+                    Ok(())
+                }
+            }
+        }
     }
-    println!("Shutting down");
-    requester.shutdown().await?;
-    Ok(())
 }
 
-async fn broadcast_listener(
-    mut broadcast_receiver: wifi_ctrl::sta::BroadcastReceiver,
-) -> wifi_ctrl::Result {
-    while let Ok(broadcast) = broadcast_receiver.recv().await {
-        println!("Broadcast: {:?}", broadcast);
-    }
-    Ok(())
-}
+pub async fn stop_ap(handle: &mut Handle) -> Result<(), String> {
+    match &mut handle.state {
+        WpaState::Idle => Err("Not connected to wpa_supplicant".to_string()),
+        WpaState::Connected(internal_handle) => {
+            match &internal_handle.mode {
+                OperatingMode::AccessPoint {
+                    ap_config,
+                    network_id,
+                } => {
+                    // this is where we need to shut everything down
+                    // disable_network num TODO: idk how to do this
+                    // remove_network num
+                    internal_handle
+                        .client
+                        .remove_network(*network_id)
+                        .await
+                        .map_err(|_| "Failed to remove network".to_string())?;
 
-pub async fn stop_ap(handle: &ApHandle) -> Result<(), String> {
-    Ok(())
+                    // now update state
+                    internal_handle.mode = OperatingMode::Idle;
+                    Ok(())
+                }
+                OperatingMode::Station(_) => Err("Station already active.".to_string()),
+                OperatingMode::Idle => Err("Access point not active.".to_string()),
+            }
+        }
+    }
 }
