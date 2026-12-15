@@ -1,10 +1,10 @@
 // This file contains high-level network operations. It acts as a wrapper around lower-level
 // operations contained in ap.rs (access point operations) and client.rs (wifi client operations).
 
-mod ap;
 mod dhcp_server;
 mod rtnetlink;
 mod station;
+mod wpa_supplicant;
 
 use crate::configuration;
 
@@ -53,15 +53,20 @@ pub struct NetworkState {
     adapter_config: configuration::WifiAdapterConfig,
     mode: Mode,
     dhcpd_handle: Option<dhcp_server::DhcpServerHandle>,
+    daemon_handle: wpa_supplicant::Handle,
 }
 
 impl NetworkState {
     pub async fn new(config: &configuration::WifiAdapterConfig) -> Result<Self, Error> {
+        let daemon_handle = wpa_supplicant::connect_to_daemon("/var/run/wpa_supplicant")
+            .await
+            .map_err(Error::OperationFailure)?;
         Ok({
             NetworkState {
                 adapter_config: config.clone(),
                 mode: Mode::Idle,
                 dhcpd_handle: None,
+                daemon_handle,
             }
         })
     }
@@ -94,6 +99,9 @@ pub async fn ap_start(
         .map_err(Error::OperationFailure)?;
 
     // TODO: start AP here
+    wpa_supplicant::start_ap(&mut network_handle.daemon_handle, config)
+        .await
+        .map_err(Error::OperationFailure)?;
 
     // set the mode in our network handl
     network_handle.mode = Mode::AccessPoint;
@@ -135,7 +143,45 @@ pub async fn shutdown(network_handle: &mut NetworkState) -> Result<(), Error> {
         .await
         .map_err(Error::OperationFailure)?;
 
-    // TODO: stop AP or station here
+    // shutdown station or ap here
+    match wpa_supplicant::get_operating_state(&network_handle.daemon_handle) {
+        wpa_supplicant::OperatingState::Disconnected => {
+            // do nothing :)
+        }
+        wpa_supplicant::OperatingState::Idle => {
+            // disconnect
+            wpa_supplicant::disconnect_from_daemon(&mut network_handle.daemon_handle)
+                .await
+                .map_err(Error::OperationFailure)?;
+        }
+        wpa_supplicant::OperatingState::Ap => {
+            // stop ap
+            wpa_supplicant::stop_ap(&mut network_handle.daemon_handle)
+                .await
+                .map_err(Error::OperationFailure)?;
+            // disconnect
+            wpa_supplicant::disconnect_from_daemon(&mut network_handle.daemon_handle)
+                .await
+                .map_err(Error::OperationFailure)?;
+        }
+        wpa_supplicant::OperatingState::StationConnected => {
+            // stop station
+            // TODO: implement me
+            // disconnect
+            wpa_supplicant::disconnect_from_daemon(&mut network_handle.daemon_handle)
+                .await
+                .map_err(Error::OperationFailure)?;
+        }
+        wpa_supplicant::OperatingState::StationDisconnected => {
+            // stop station
+            // TODO: implement me
+            // disconnect
+            wpa_supplicant::disconnect_from_daemon(&mut network_handle.daemon_handle)
+                .await
+                .map_err(Error::OperationFailure)?;
+        }
+    }
+
     Ok(())
 }
 

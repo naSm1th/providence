@@ -1,6 +1,6 @@
 // This file contains wifi access point operations.
 
-use crate::{configuration, network};
+use crate::configuration;
 
 enum WpaSupplicantNetworkMode {
     Station,
@@ -30,10 +30,7 @@ fn make_set_network_frequency_string(network_id: usize, frequency: usize) -> Str
 #[derive(Debug, Clone)]
 enum OperatingMode {
     Idle,
-    AccessPoint {
-        ap_config: configuration::WifiApConfig,
-        network_id: usize,
-    },
+    AccessPoint { network_id: usize },
     Station(configuration::WifiClientConfig),
 }
 
@@ -51,7 +48,6 @@ enum WpaState {
 
 pub struct Handle {
     state: WpaState,
-    socket_path: String,
 }
 
 pub async fn connect_to_daemon(path: impl Into<String>) -> Result<Handle, String> {
@@ -73,7 +69,6 @@ pub async fn connect_to_daemon(path: impl Into<String>) -> Result<Handle, String
             }),
             mode: OperatingMode::Idle,
         }),
-        socket_path: path_string,
     })
 }
 
@@ -122,43 +117,47 @@ pub async fn start_ap(
                         .map_err(|_| "Failed to add network".to_string())?;
 
                     // set_network num ssid "Amtrak tracker setup"
-                    if let Err(_) = internal_handle
+                    if internal_handle
                         .client
                         .set_network_ssid(network_id, config.network_name.clone())
                         .await
+                        .is_err()
                     {
                         let _ = internal_handle.client.remove_network(network_id).await;
                         return Err("Failed to set network name".to_string());
                     };
 
                     // set_network num mode 2
-                    if let Err(_) = internal_handle
+                    if internal_handle
                         .client
                         .send_custom(make_set_network_mode_string(
                             network_id,
                             WpaSupplicantNetworkMode::AccessPoint,
                         ))
                         .await
+                        .is_err()
                     {
                         let _ = internal_handle.client.remove_network(network_id).await;
                         return Err("Failed to set network mode".to_string());
                     }
 
                     // set_network num key_mgmt NONE
-                    if let Err(_) = internal_handle
+                    if internal_handle
                         .client
                         .set_network_keymgmt(network_id, wifi_ctrl::sta::KeyMgmt::None)
                         .await
+                        .is_err()
                     {
                         let _ = internal_handle.client.remove_network(network_id).await;
                         return Err("Failed to set network security mode".to_string());
                     }
 
                     // set_network num frequency 2412
-                    if let Err(_) = internal_handle
+                    if internal_handle
                         .client
                         .send_custom(make_set_network_frequency_string(network_id, 2412))
                         .await
+                        .is_err()
                     {
                         let _ = internal_handle.client.remove_network(network_id).await;
                         return Err("Failed to set network frequency".to_string());
@@ -166,16 +165,18 @@ pub async fn start_ap(
 
                     // enable_network num TODO: idk how to do this?
                     // select_network num
-                    if let Err(_) = internal_handle.client.select_network(network_id).await {
+                    if internal_handle
+                        .client
+                        .select_network(network_id)
+                        .await
+                        .is_err()
+                    {
                         let _ = internal_handle.client.remove_network(network_id).await;
                         return Err("Failed to select network".to_string());
                     }
 
                     // now update state
-                    internal_handle.mode = OperatingMode::AccessPoint {
-                        ap_config: config.clone(),
-                        network_id,
-                    };
+                    internal_handle.mode = OperatingMode::AccessPoint { network_id };
                     Ok(())
                 }
             }
@@ -188,10 +189,7 @@ pub async fn stop_ap(handle: &mut Handle) -> Result<(), String> {
         WpaState::Idle => Err("Not connected to wpa_supplicant".to_string()),
         WpaState::Connected(internal_handle) => {
             match &internal_handle.mode {
-                OperatingMode::AccessPoint {
-                    ap_config,
-                    network_id,
-                } => {
+                OperatingMode::AccessPoint { network_id } => {
                     // this is where we need to shut everything down
                     // disable_network num TODO: idk how to do this
                     // remove_network num
@@ -209,5 +207,27 @@ pub async fn stop_ap(handle: &mut Handle) -> Result<(), String> {
                 OperatingMode::Idle => Err("Access point not active.".to_string()),
             }
         }
+    }
+}
+
+pub enum OperatingState {
+    Disconnected,
+    Idle,
+    Ap,
+    StationDisconnected,
+    StationConnected,
+}
+
+pub fn get_operating_state(handle: &Handle) -> OperatingState {
+    match &handle.state {
+        WpaState::Idle => OperatingState::Disconnected,
+        WpaState::Connected(internal_handle) => match internal_handle.mode {
+            OperatingMode::Idle => OperatingState::Idle,
+            OperatingMode::AccessPoint { .. } => OperatingState::Ap,
+            OperatingMode::Station(_) => {
+                // TODO: implement this once station mode is implemented
+                OperatingState::StationDisconnected
+            }
+        },
     }
 }
