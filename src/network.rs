@@ -4,7 +4,6 @@
 mod ap;
 mod client;
 mod dhcp_server;
-mod iwd_wrapper;
 mod rtnetlink;
 
 use crate::configuration;
