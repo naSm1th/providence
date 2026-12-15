@@ -27,6 +27,14 @@ fn make_set_network_frequency_string(network_id: usize, frequency: usize) -> Str
     format!("set_network {} frequency {}", network_id, frequency)
 }
 
+fn make_enable_disable_network_string(network_id: usize, enable: bool) -> String {
+    format!(
+        "{}_network {}",
+        if enable { "enable" } else { "disable" },
+        network_id
+    )
+}
+
 #[derive(Debug, Clone)]
 enum OperatingMode {
     Idle,
@@ -165,7 +173,17 @@ pub async fn start_ap(
                         return Err("Failed to set network frequency".to_string());
                     }
 
-                    // enable_network num TODO: idk how to do this?
+                    // enable_network num
+                    if internal_handle
+                        .client
+                        .send_custom(make_enable_disable_network_string(network_id, true))
+                        .await
+                        .is_err()
+                    {
+                        let _ = internal_handle.client.remove_network(network_id).await;
+                        return Err("Failed to enable network".to_string());
+                    }
+
                     // select_network num
                     if internal_handle
                         .client
@@ -193,7 +211,17 @@ pub async fn stop_ap(handle: &mut Handle) -> Result<(), String> {
             match &internal_handle.mode {
                 OperatingMode::AccessPoint { network_id } => {
                     // this is where we need to shut everything down
-                    // disable_network num TODO: idk how to do this
+                    // disable_network num
+                    if internal_handle
+                        .client
+                        .send_custom(make_enable_disable_network_string(*network_id, false))
+                        .await
+                        .is_err()
+                    {
+                        let _ = internal_handle.client.remove_network(*network_id).await;
+                        return Err("Failed to disable network".to_string());
+                    }
+
                     // remove_network num
                     internal_handle
                         .client
