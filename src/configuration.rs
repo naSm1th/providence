@@ -38,6 +38,8 @@ pub struct WifiClientConfig {
 pub struct ApIpConfig {
     pub ip_addr: std::net::Ipv4Addr,
     pub subnet_mask: std::net::Ipv4Addr,
+    pub pool_start: std::net::Ipv4Addr,
+    pub pool_end: std::net::Ipv4Addr,
 }
 
 #[derive(Debug, Clone)]

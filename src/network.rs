@@ -3,6 +3,7 @@
 
 mod ap;
 mod client;
+mod dhcp_server;
 mod iwd_wrapper;
 mod rtnetlink;
 
@@ -53,6 +54,7 @@ pub struct NetworkState {
     iwd_handle: crate::network::iwd_wrapper::IwdHandle,
     adapter_config: configuration::WifiAdapterConfig,
     mode: Mode,
+    dhcpd_handle: Option<dhcp_server::DhcpServerHandle>,
 }
 
 impl NetworkState {
@@ -64,6 +66,7 @@ impl NetworkState {
                 iwd_handle: value,
                 adapter_config: config.clone(),
                 mode: Mode::Idle,
+                dhcpd_handle: None,
             }),
             Err(_) => Err(Error::InvalidConfiguration),
         }
@@ -82,7 +85,7 @@ impl NetworkState {
 // - success - not yet connected
 // - error - no configuration/invalid
 pub async fn client_start(
-    network_state: NetworkState,
+    network_handle: NetworkState,
     config: configuration::WifiClientConfig,
 ) -> Result<(), Error> {
     // TODO: implement client start
@@ -164,8 +167,10 @@ pub async fn ap_start(
         Err(_) => return Err(Error::OperationFailure("Failed to start AP".to_string())),
     }
 
+    // set the mode in our network handl
     network_handle.mode = Mode::AccessPoint;
 
+    // set the IP address on the local adapter
     rtnetlink::set_ip_addr_on_iface(
         network_handle.adapter_config.adapter_name.clone(),
         // std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 120, 2)),
@@ -175,27 +180,45 @@ pub async fn ap_start(
     .await
     .map_err(Error::OperationFailure)?;
 
+    // start the DHCP server
+    network_handle.dhcpd_handle = Some(
+        dhcp_server::dhcp_server_start(
+            config.network_ip_config.ip_addr,
+            config.network_ip_config.subnet_mask,
+            config.network_ip_config.pool_start,
+            config.network_ip_config.pool_end,
+            7200,
+        )
+        .await
+        .map_err(Error::OperationFailure)?,
+    );
+
     Ok(())
 }
 
 // shutdown access point or client
-pub async fn shutdown(network_state: &mut NetworkState) -> Result<(), Error> {
-    rtnetlink::flush_ip_addrs_on_iface(network_state.adapter_config.adapter_name.clone())
+pub async fn shutdown(network_handle: &mut NetworkState) -> Result<(), Error> {
+    if let Some(dhcpd_handle) = &network_handle.dhcpd_handle {
+        dhcp_server::dhcp_server_stop(dhcpd_handle)
+            .await
+            .map_err(Error::OperationFailure)?;
+    }
+    rtnetlink::flush_ip_addrs_on_iface(network_handle.adapter_config.adapter_name.clone())
         .await
         .map_err(Error::OperationFailure)?;
-    iwd_wrapper::stop_device(&network_state.iwd_handle)
+    iwd_wrapper::stop_device(&network_handle.iwd_handle)
         .await
         .map_err(Error::OperationFailure)
         .map(|_| {
-            network_state.mode = Mode::AccessPoint;
+            network_handle.mode = Mode::AccessPoint;
         })
 }
 
 // scan for network (async blocks)
-pub async fn scan_for_networks(network_state: &NetworkState) -> Result<Vec<NetworkResult>, Error> {
-    match network_state.mode {
+pub async fn scan_for_networks(network_handle: &NetworkState) -> Result<Vec<NetworkResult>, Error> {
+    match network_handle.mode {
         Mode::AccessPoint => {
-            let access_point = iwd_wrapper::get_first_access_point(&network_state.iwd_handle)
+            let access_point = iwd_wrapper::get_first_access_point(&network_handle.iwd_handle)
                 .await
                 .map_err(Error::OperationFailure)?;
             let raw_networks = iwd_wrapper::access_point_scan_for_networks(&access_point)
@@ -245,7 +268,7 @@ pub async fn scan_for_networks(network_state: &NetworkState) -> Result<Vec<Netwo
 // - success - connected to network
 // - error - failed to connect
 pub async fn attempt_connection(
-    network_state: NetworkState,
+    network_handle: NetworkState,
     network: configuration::WifiClientConfig,
 ) -> Result<(), Error> {
     // TODO: implement client connection
@@ -253,8 +276,8 @@ pub async fn attempt_connection(
 }
 
 // get current operating mode and state
-pub async fn get_state(network_state: NetworkState) -> Result<State, Error> {
-    match network_state.mode {
+pub async fn get_state(network_handle: NetworkState) -> Result<State, Error> {
+    match network_handle.mode {
         Mode::Idle => Ok(State::Idle),
         Mode::AccessPoint => Ok(State::AccessPoint),
         Mode::Client => {

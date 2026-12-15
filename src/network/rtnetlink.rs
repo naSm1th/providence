@@ -28,6 +28,12 @@ pub async fn set_ip_addr_on_iface(
         return Err("Failed to convert netmask to prefix.".to_string());
     };
 
+    // build a default route to apply
+    let route = rtnetlink::RouteMessageBuilder::<std::net::Ipv4Addr>::new()
+        .destination_prefix(std::net::Ipv4Addr::UNSPECIFIED, 0)
+        .gateway(ip_addr)
+        .build();
+
     let (connection, handle, _) = rtnetlink::new_connection()
         .map_err(|_| "Failed to get rtnetlink connection".to_string())?;
 
@@ -35,6 +41,7 @@ pub async fn set_ip_addr_on_iface(
 
     let mut links = handle.link().get().match_name(&iface_name_string).execute();
     if let Some(link) = links.try_next().await.unwrap() {
+        // first set the IP address
         handle
             .address()
             .add(
@@ -45,6 +52,15 @@ pub async fn set_ip_addr_on_iface(
             .execute()
             .await
             .map_err(|_| format!("Failed to set ip address on iface {}", iface_name_string))?;
+
+        // then create the default route (replacing it if it already exists)
+        handle
+            .route()
+            .add(route)
+            .replace()
+            .execute()
+            .await
+            .map_err(|_| "Failed to set default route".to_string())?;
     } else {
         return Err(format!("iface with name {} not found", iface_name_string));
     }
