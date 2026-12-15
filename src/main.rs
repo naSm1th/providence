@@ -51,6 +51,8 @@ async fn run_providence(
 
 #[tokio::main]
 async fn main() -> Result<(), String> {
+    simple_logger::SimpleLogger::new().with_level(log::LevelFilter::Trace).init().unwrap();
+
     println!("Providence: starting.");
     let network_adapter_config = providence::configuration::WifiAdapterConfig {
         adapter_name: WIRELESS_DEVICE_NAME.to_string(),
