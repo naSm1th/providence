@@ -1,0 +1,74 @@
+> add_network
+0
+> set_network 0 ssid "Amtrak tracker setup"
+> set_network 0 mode 2
+> set_network 0 key_mgmt NONE
+> set_network 0 frequency 2412
+> enable_network 0
+> select_network 0
+> disable_network 0
+> remove_network 0
+
+all commands:
+abort_scan                interface_list            quit
+accept_acl                interface_remove          radio_work
+add_cred                  level                     raw
+add_network               license                   reassociate
+all_bss                   list_creds                reattach
+all_sta                   list_networks             reauthenticate
+ap_scan                   list_sta                  reconfigure
+autoscan                  log_level                 reconnect
+blacklist                 logoff                    relog
+bss                       logon                     remove_cred
+bss_expire_age            mac_rand_scan             remove_network
+bss_expire_count          mib                       resume
+bss_flush                 mlo_signal_poll           roam
+bssid                     mlo_status                save_config
+bssid_ignore              mscs                      scan
+chan_switch               neighbor_rep_request      scan_interval
+deauthenticate            new_password              scan_results
+deny_acl                  new_random_mac_address    scs
+disable_network           note                      select_network
+disassociate              otp                       set
+disconnect                p2p_asp_provision         set_cred
+dpp_auth_init             p2p_asp_provision_resp    set_network
+dpp_bootstrap_gen         p2p_cancel                setup_link_reconfig
+dpp_bootstrap_get_uri     p2p_connect               signal_monitor
+dpp_bootstrap_info        p2p_ext_listen            signal_poll
+dpp_bootstrap_remove      p2p_find                  sim
+dpp_bootstrap_set         p2p_flush                 sta
+dpp_chirp                 p2p_get_passphrase        sta_autoconnect
+dpp_configurator_add      p2p_group_add             status
+dpp_configurator_get_key  p2p_group_member          suspend
+dpp_configurator_remove   p2p_group_remove          tdls_cancel_chan_switch
+dpp_configurator_sign     p2p_invite                tdls_chan_switch
+dpp_controller_start      p2p_listen                tdls_discover
+dpp_controller_stop       p2p_lo_start              tdls_link_status
+dpp_listen                p2p_lo_stop               tdls_setup
+dpp_pkex_add              p2p_peer                  tdls_teardown
+dpp_pkex_remove           p2p_peers                 terminate
+dpp_push_button           p2p_presence_req          twt_setup
+dpp_qr_code               p2p_prov_disc             twt_teardown
+dpp_stop_chirp            p2p_reject                update_beacon
+dpp_stop_listen           p2p_remove_client         vendor
+driver_flags              p2p_serv_disc_cancel_req  vendor_elem_add
+driver_flags2             p2p_serv_disc_external    vendor_elem_get
+dscp_query                p2p_serv_disc_req         vendor_elem_remove
+dscp_resp                 p2p_serv_disc_resp        wmm_ac_addts
+dump                      p2p_service_add           wmm_ac_delts
+dup_network               p2p_service_del           wmm_ac_status
+enable_network            p2p_service_flush         wnm_bss_query
+erp_flush                 p2p_service_rep           wnm_sleep
+flush                     p2p_service_update        wps_ap_pin
+ft_ds                     p2p_set                   wps_cancel
+get                       p2p_stop_find             wps_check_pin
+get_capability            p2p_unauthorize           wps_er_config
+get_cred                  passphrase                wps_er_learn
+get_network               password                  wps_er_pbc
+get_pref_freq_list        pin                       wps_er_pin
+help                      ping                      wps_er_set_config
+ibss_rsn                  pktcnt_poll               wps_er_start
+identity                  pmksa                     wps_er_stop
+ifname                    pmksa_flush               wps_pbc
+interface                 preauthenticate           wps_pin
+interface_add             psk_passphrase            wps_reg

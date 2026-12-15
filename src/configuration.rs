@@ -45,6 +45,5 @@ pub struct ApIpConfig {
 #[derive(Debug, Clone)]
 pub struct WifiApConfig {
     pub network_name: String,
-    pub network_password: String,
     pub network_ip_config: ApIpConfig,
 }

@@ -4,13 +4,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ctrlc = "3.5.2"
 futures = "0.3.32"
-iwdrs = { version = "0.2.6", features = ["tokio"] }
 leasehund = { version = "0.8.1", default-features = false }
+log = "0.4.35"
 rtnetlink = "0.24.0"
+simple_logger = "5.2.0"
 tokio = { version = "1.44.2", features = ["full"] }
-zbus = { version = "5.12.0", features = ["tokio"] }
+wifi-ctrl = "0.3.0"
+wl-nl80211 = "0.9.0"
 
 [profile.release]
 strip = true
