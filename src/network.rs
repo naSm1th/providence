@@ -94,14 +94,18 @@ pub async fn ap_start(
     config: &configuration::WifiApConfig,
 ) -> Result<(), Error> {
     // flush all IP addresses
+    println!("Flushing IP addrs");
     rtnetlink::flush_ip_addrs_on_iface(network_handle.adapter_config.adapter_name.clone())
         .await
         .map_err(Error::OperationFailure)?;
+    println!("Done.");
 
-    // TODO: start AP here
+    // start AP
+    println!("Starting AP");
     wpa_supplicant::start_ap(&mut network_handle.daemon_handle, config)
         .await
         .map_err(Error::OperationFailure)?;
+    println!("AP started");
 
     // set the mode in our network handl
     network_handle.mode = Mode::AccessPoint;

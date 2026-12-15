@@ -110,11 +110,13 @@ pub async fn start_ap(
                 OperatingMode::Station(_) => Err("Station already active.".to_string()),
                 OperatingMode::Idle => {
                     // add_network (store network number as num)
+                    println!("Adding network");
                     let network_id = internal_handle
                         .client
                         .add_network()
                         .await
                         .map_err(|_| "Failed to add network".to_string())?;
+                    println!("Network added with ID {}", network_id);
 
                     // set_network num ssid "Amtrak tracker setup"
                     if internal_handle

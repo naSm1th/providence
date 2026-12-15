@@ -20,9 +20,11 @@ async fn run_providence(
         },
     };
 
+    println!("Starting AP...");
     providence::network::ap_start(network_handle, &ap_config)
         .await
         .map_err(|e| format!("Failed to start AP: {}", e))?;
+    println!("done");
 
     // TODO: spawn a task to repeatedly scan and collect network list
     match providence::network::scan_for_networks(network_handle).await {
@@ -49,13 +51,16 @@ async fn run_providence(
 
 #[tokio::main]
 async fn main() -> Result<(), String> {
+    println!("Providence: starting.");
     let network_adapter_config = providence::configuration::WifiAdapterConfig {
         adapter_name: WIRELESS_DEVICE_NAME.to_string(),
     };
 
+    println!("Getting network handle...");
     let mut network_handle = providence::network::NetworkState::new(&network_adapter_config)
         .await
         .map_err(|_| "Failed to get IWD handle".to_string())?;
+    println!("Done.");
 
     // ctrlc::set_handler(move || {
     //     let res: Result<(), String> = tokio::runtime::Runtime::new()
@@ -65,9 +70,13 @@ async fn main() -> Result<(), String> {
     // })
     // .expect("Error setting Ctrl-C handler");
 
+    println!("Running main program");
     let run_result = run_providence(&mut network_handle).await;
+    println!("Done running main program");
 
+    println!("Shutting down");
     let shutdown_result = shutdown(&mut network_handle).await;
+    println!("Finished shutting down");
 
     // we return the run result if error; else the shutdown result
     run_result.as_ref()?;
