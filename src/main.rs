@@ -10,8 +10,7 @@ async fn run_providence(
     network_handle: &mut providence::network::NetworkState,
 ) -> Result<(), String> {
     let ap_config = providence::configuration::WifiApConfig {
-        network_name: "bananya".to_string(),
-        network_password: "nyanyanya".to_string(),
+        network_name: "Amtrak Tracker Setup".to_string(),
         network_ip_config: providence::configuration::ApIpConfig {
             ip_addr: "192.168.24.1".parse::<std::net::Ipv4Addr>().unwrap(),
             subnet_mask: "255.255.255.0".parse::<std::net::Ipv4Addr>().unwrap(),
