@@ -66,14 +66,6 @@ async fn main() -> Result<(), String> {
         .map_err(|_| "Failed to get IWD handle".to_string())?;
     println!("Done.");
 
-    // ctrlc::set_handler(move || {
-    //     let res: Result<(), String> = tokio::runtime::Runtime::new()
-    //         .unwrap()
-    //         .block_on(shutdown(&mut network_handle));
-    //     std::process::exit(if res.is_ok() { 0 } else { 1 });
-    // })
-    // .expect("Error setting Ctrl-C handler");
-
     println!("Running main program");
     let run_result = run_providence(&mut network_handle).await;
     println!("Done running main program");

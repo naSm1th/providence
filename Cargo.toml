@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ctrlc = "3.5.2"
 futures = "0.3.32"
 leasehund = { version = "0.8.1", default-features = false }
 log = "0.4.35"
