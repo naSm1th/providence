@@ -58,7 +58,7 @@ pub struct NetworkState {
 
 impl NetworkState {
     pub async fn new(config: &configuration::WifiAdapterConfig) -> Result<Self, Error> {
-        let daemon_handle = wpa_supplicant::connect_to_daemon("/var/run/wpa_supplicant")
+        let daemon_handle = wpa_supplicant::connect_to_daemon("/var/run/wpa_supplicant/wlan0")
             .await
             .map_err(Error::OperationFailure)?;
         Ok({
