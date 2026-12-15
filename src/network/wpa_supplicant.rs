@@ -20,17 +20,17 @@ fn make_set_network_mode_string(
     network_id: usize,
     network_mode: WpaSupplicantNetworkMode,
 ) -> String {
-    format!("set_network {} mode {}", network_id, network_mode.to_num())
+    format!("SET_NETWORK {} mode {}", network_id, network_mode.to_num())
 }
 
 fn make_set_network_frequency_string(network_id: usize, frequency: usize) -> String {
-    format!("set_network {} frequency {}", network_id, frequency)
+    format!("SET_NETWORK {} frequency {}", network_id, frequency)
 }
 
 fn make_enable_disable_network_string(network_id: usize, enable: bool) -> String {
     format!(
-        "{}_network {}",
-        if enable { "enable" } else { "disable" },
+        "{}_NETWORK {}",
+        if enable { "ENABLE" } else { "DISABLE" },
         network_id
     )
 }
@@ -126,7 +126,7 @@ pub async fn start_ap(
                         .map_err(|_| "Failed to add network".to_string())?;
                     println!("Network added with ID {}", network_id);
 
-                    // set_network num ssid "Amtrak tracker setup"
+                    // SET_NETWORK num ssid "Amtrak tracker setup"
                     if internal_handle
                         .client
                         .set_network_ssid(network_id, config.network_name.clone())
@@ -137,7 +137,7 @@ pub async fn start_ap(
                         return Err("Failed to set network name".to_string());
                     };
 
-                    // set_network num mode 2
+                    // SET_NETWORK num mode 2
                     if internal_handle
                         .client
                         .send_custom(make_set_network_mode_string(
@@ -151,7 +151,7 @@ pub async fn start_ap(
                         return Err("Failed to set network mode".to_string());
                     }
 
-                    // set_network num key_mgmt NONE
+                    // SET_NETWORK num key_mgmt NONE
                     if internal_handle
                         .client
                         .set_network_keymgmt(network_id, wifi_ctrl::sta::KeyMgmt::None)
@@ -162,7 +162,7 @@ pub async fn start_ap(
                         return Err("Failed to set network security mode".to_string());
                     }
 
-                    // set_network num frequency 2412
+                    // SET_NETWORK num frequency 2412
                     if internal_handle
                         .client
                         .send_custom(make_set_network_frequency_string(network_id, 2412))
@@ -173,7 +173,7 @@ pub async fn start_ap(
                         return Err("Failed to set network frequency".to_string());
                     }
 
-                    // enable_network num
+                    // ENABLE_NETWORK num
                     if internal_handle
                         .client
                         .send_custom(make_enable_disable_network_string(network_id, true))
@@ -184,7 +184,7 @@ pub async fn start_ap(
                         return Err("Failed to enable network".to_string());
                     }
 
-                    // select_network num
+                    // SELECT_NETWORK num
                     if internal_handle
                         .client
                         .select_network(network_id)
@@ -211,7 +211,7 @@ pub async fn stop_ap(handle: &mut Handle) -> Result<(), String> {
             match &internal_handle.mode {
                 OperatingMode::AccessPoint { network_id } => {
                     // this is where we need to shut everything down
-                    // disable_network num
+                    // DISABLE_NETWORK num
                     if internal_handle
                         .client
                         .send_custom(make_enable_disable_network_string(*network_id, false))
@@ -222,7 +222,7 @@ pub async fn stop_ap(handle: &mut Handle) -> Result<(), String> {
                         return Err("Failed to disable network".to_string());
                     }
 
-                    // remove_network num
+                    // REMOVE_NETWORK num
                     internal_handle
                         .client
                         .remove_network(*network_id)
