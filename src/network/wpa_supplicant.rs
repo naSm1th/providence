@@ -87,7 +87,7 @@ pub async fn disconnect_from_daemon(handle: &mut Handle) -> Result<(), String> {
         WpaState::Connected(internal_handle) => {
             // this is where we need to shut everything down
             // ensure we are not in an active AP or Station mode
-            if matches!(internal_handle.mode, OperatingMode::Idle) {
+            if !matches!(internal_handle.mode, OperatingMode::Idle) {
                 return Err("Cannot disconnect with an AP or Station active.".to_string());
             }
             // otherwise, shutdown here
