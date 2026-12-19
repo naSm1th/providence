@@ -192,15 +192,49 @@ pub async fn shutdown(network_handle: &mut NetworkState) -> Result<(), Error> {
 // scan for network (async blocks)
 pub async fn scan_for_networks(network_handle: &NetworkState) -> Result<Vec<NetworkResult>, Error> {
     match network_handle.mode {
-        Mode::AccessPoint => {
-            // TODO: implement this
-            Ok(vec![])
-        }
-        Mode::Client => {
-            // TODO: implement this
-            Ok(vec![])
-        }
         Mode::Idle => Err(Error::InvalidConfiguration),
+        _ => Ok(
+            wpa_supplicant::scan_for_networks(&network_handle.daemon_handle)
+                .await
+                .map_err(Error::OperationFailure)?
+                .iter()
+                .filter_map(|scan_result| {
+                    let network_security = match &scan_result.flags {
+                        // EAP = enterprise (username/password); we don't do that here
+                        f if f.contains("EAP") => None,
+                        // OWE = enhanced open (with encryption); we parse early to catch before the WPA2 check below
+                        f if f.contains("OWE") => Some(configuration::NetworkSecurityConfig::Open),
+                        // WPA3 and WPA3/WPA2 transition are both treated as WPA3
+                        f if f.contains("SAE") => {
+                            Some(configuration::NetworkSecurityConfig::Wpa3Psk {
+                                password: "".to_string(),
+                            })
+                        }
+                        // true WPA2
+                        f if f.contains("WPA2") => {
+                            Some(configuration::NetworkSecurityConfig::Wpa2Psk {
+                                password: "".to_string(),
+                            })
+                        }
+                        // true WPA[1]
+                        f if f.contains("WPA") => {
+                            Some(configuration::NetworkSecurityConfig::WpaPsk {
+                                password: "".to_string(),
+                            })
+                        }
+                        // now we assume that everything is open
+                        _ => Some(configuration::NetworkSecurityConfig::Open),
+                    };
+
+                    network_security.map(|security| NetworkResult {
+                        network_name: scan_result.name.clone(),
+                        network_security: security,
+                        signal_strength: scan_result.signal as i16 * 10,
+                        is_connected: false,
+                    })
+                })
+                .collect(),
+        ),
     }
 }
 

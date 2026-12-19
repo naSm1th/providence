@@ -261,3 +261,19 @@ pub fn get_operating_state(handle: &Handle) -> OperatingState {
         },
     }
 }
+
+pub async fn scan_for_networks(
+    handle: &Handle,
+) -> Result<std::sync::Arc<Vec<wifi_ctrl::sta::ScanResult>>, String> {
+    match &handle.state {
+        WpaState::Idle => Err("Not connected to wpa_supplicant".to_string()),
+        WpaState::Connected(internal_handle) => {
+            // scan for networks, returning the result
+            internal_handle
+                .client
+                .get_scan()
+                .await
+                .map_err(|_| "Failed to scan for networks".to_string())
+        }
+    }
+}
