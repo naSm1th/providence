@@ -4,7 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+async-trait = "0.1.92"
 futures = "0.3.32"
+hickory-net = "0.26.4"
+hickory-proto = "0.26.4"
+hickory-server = { version = "0.26.4", default-features = false }
 leasehund = { version = "0.8.1", default-features = false }
 log = "0.4.35"
 rtnetlink = "0.24.0"
