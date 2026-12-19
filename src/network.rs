@@ -2,6 +2,7 @@
 // operations contained in ap.rs (access point operations) and client.rs (wifi client operations).
 
 mod dhcp_server;
+mod dns_server;
 mod rtnetlink;
 mod wpa_supplicant;
 
@@ -52,6 +53,7 @@ pub struct NetworkState {
     adapter_config: configuration::WifiAdapterConfig,
     mode: Mode,
     dhcpd_handle: Option<dhcp_server::DhcpServerHandle>,
+    dns_handle: Option<dns_server::DnsServerHandle>,
     daemon_handle: wpa_supplicant::Handle,
 }
 
@@ -65,6 +67,7 @@ impl NetworkState {
                 adapter_config: config.clone(),
                 mode: Mode::Idle,
                 dhcpd_handle: None,
+                dns_handle: None,
                 daemon_handle,
             }
         })
@@ -132,15 +135,29 @@ pub async fn ap_start(
         .map_err(Error::OperationFailure)?,
     );
 
+    // start the DNS server
+    network_handle.dns_handle = Some(
+        dns_server::start_dns_server(config.network_ip_config.ip_addr)
+            .await
+            .map_err(Error::OperationFailure)?,
+    );
+
     Ok(())
 }
 
 // shutdown access point or client
 pub async fn shutdown(network_handle: &mut NetworkState) -> Result<(), Error> {
+    if let Some(dns_handle) = &mut network_handle.dns_handle {
+        dns_server::stop_dns_server(dns_handle)
+            .await
+            .map_err(Error::OperationFailure)?;
+        network_handle.dns_handle = None;
+    }
     if let Some(dhcpd_handle) = &network_handle.dhcpd_handle {
         dhcp_server::dhcp_server_stop(dhcpd_handle)
             .await
             .map_err(Error::OperationFailure)?;
+        network_handle.dhcpd_handle = None;
     }
     rtnetlink::flush_ip_addrs_on_iface(network_handle.adapter_config.adapter_name.clone())
         .await
