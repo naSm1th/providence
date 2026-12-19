@@ -3,7 +3,6 @@
 
 mod dhcp_server;
 mod rtnetlink;
-mod station;
 mod wpa_supplicant;
 
 use crate::configuration;
